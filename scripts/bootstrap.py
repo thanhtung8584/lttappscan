@@ -5,3 +5,12 @@ p=Path('android/app/src/main/AndroidManifest.xml');s=p.read_text().replace('<app
 p=Path('android/app/src/main/kotlin/vn/ltt/ltt_scan/MainActivity.kt');p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile('native/MainActivity.kt',p)
 for d in Path('android/app/src/main/res').glob('mipmap-*'):
  if (d/'ic_launcher.png').exists(): shutil.copyfile('assets/logo.png',d/'ic_launcher.png')
+
+# JP2Android is optional in PDFBox; this RC does not decode/encode JPX via PDFBox.
+# Keep R8 enabled and suppress only these two optional references.
+p = Path('android/app/proguard-ltt-jpx.pro')
+p.write_text('-dontwarn com.gemalto.jp2.JP2Decoder\n-dontwarn com.gemalto.jp2.JP2Encoder\n')
+p = Path('android/app/build.gradle.kts')
+s = p.read_text()
+s += '\nandroid { buildTypes { getByName("release") { proguardFiles("proguard-ltt-jpx.pro") } } }\n'
+p.write_text(s)
