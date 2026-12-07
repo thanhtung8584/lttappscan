@@ -40,20 +40,55 @@ class MainActivity: FlutterActivity() {
  }
  private fun detect(src:Mat):List<Double>? {
   if(src.empty())return null
-  val gray=Mat(); val small=Mat(); val edge=Mat(); val hierarchy=Mat(); val kernel=Imgproc.getStructuringElement(Imgproc.MORPH_RECT,Size(5.0,5.0)); val contours=ArrayList<MatOfPoint>()
+  val gray=Mat(); val small=Mat(); val edge=Mat(); val hierarchy=Mat()
+  val kernel=Imgproc.getStructuringElement(Imgproc.MORPH_RECT,Size(5.0,5.0))
+  val contours=ArrayList<MatOfPoint>(); val clahe=Imgproc.createCLAHE(2.0,Size(8.0,8.0))
   try {
    if(src.channels()==1)src.copyTo(gray) else Imgproc.cvtColor(src,gray,Imgproc.COLOR_BGR2GRAY)
-   val scale=min(1.0,640.0/max(gray.cols(),gray.rows())); Imgproc.resize(gray,small,Size(),scale,scale,Imgproc.INTER_AREA)
-   Imgproc.GaussianBlur(small,small,Size(5.0,5.0),0.0); Imgproc.Canny(small,edge,35.0,110.0); Imgproc.morphologyEx(edge,edge,Imgproc.MORPH_CLOSE,kernel)
-   Imgproc.findContours(edge,contours,hierarchy,Imgproc.RETR_LIST,Imgproc.CHAIN_APPROX_SIMPLE)
+   val scale=min(1.0,800.0/max(gray.cols(),gray.rows())); Imgproc.resize(gray,small,Size(),scale,scale,Imgproc.INTER_AREA)
+   clahe.apply(small,small); Imgproc.GaussianBlur(small,small,Size(5.0,5.0),0.0)
    val area=small.cols().toDouble()*small.rows(); var best=0.0; var answer:List<Double>?=null
-   for(c in contours){ val curve=MatOfPoint2f(*c.toArray()); val approx=MatOfPoint2f(); try {
-    Imgproc.approxPolyDP(curve,approx,0.025*Imgproc.arcLength(curve,true),true); val p=approx.toArray(); if(p.size!=4)continue
-    val poly=MatOfPoint(*p); val ar=abs(Imgproc.contourArea(poly)); val convex=Imgproc.isContourConvex(poly); poly.release(); if(!convex||ar<area*.18||ar>area*.97||ar<=best)continue
-    val center=Point(p.map{it.x}.average(),p.map{it.y}.average()); val ordered=p.sortedBy{atan2(it.y-center.y,it.x-center.x)}; val start=ordered.indices.minByOrNull{ordered[it].x+ordered[it].y}!!; val q=(0..3).map{ordered[(start+it)%4]}; if(q.indices.any{i-> hypot(q[i].x-q[(i+1)%4].x,q[i].y-q[(i+1)%4].y)<35})continue
-    best=ar; answer=q.flatMap{listOf(it.x/(small.cols()-1),it.y/(small.rows()-1))}
-   }finally{curve.release();approx.release()} }; return answer
-  }finally{contours.forEach{it.release()};gray.release();small.release();edge.release();hierarchy.release();kernel.release()}
+   fun consider(p:Array<Point>,support:Double,penalty:Double){
+    if(p.size!=4)return
+    val center=Point(p.map{it.x}.average(),p.map{it.y}.average()); val ordered=p.sortedBy{atan2(it.y-center.y,it.x-center.x)}
+    val start=ordered.indices.minByOrNull{ordered[it].x+ordered[it].y}!!; val q=(0..3).map{ordered[(start+it)%4]}
+    if(q.any{it.x<0||it.y<0||it.x>small.cols()-1||it.y>small.rows()-1})return
+    val poly=MatOfPoint(*q.toTypedArray()); val ar=abs(Imgproc.contourArea(poly)); val convex=Imgproc.isContourConvex(poly); poly.release()
+    if(!convex||ar<area*.08||ar>area*.96||support/ar<.72||support/ar>1.18)return
+    if(q.indices.any{i->hypot(q[i].x-q[(i+1)%4].x,q[i].y-q[(i+1)%4].y)<min(small.cols(),small.rows())*.08})return
+    val score=ar*penalty*min(1.0,support/ar); if(score<=best)return
+    best=score; answer=q.flatMap{listOf(it.x/(small.cols()-1),it.y/(small.rows()-1))}
+   }
+   for(pass in 0..2){
+    if(pass==2)Imgproc.threshold(small,edge,0.0,255.0,Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)
+    else Imgproc.Canny(small,edge,if(pass==0)25.0 else 12.0,if(pass==0)85.0 else 45.0)
+    Imgproc.morphologyEx(edge,edge,Imgproc.MORPH_CLOSE,kernel)
+    Imgproc.findContours(edge,contours,hierarchy,Imgproc.RETR_LIST,Imgproc.CHAIN_APPROX_SIMPLE)
+    for(c in contours.sortedByDescending{abs(Imgproc.contourArea(it))}.take(20)){
+     val support=abs(Imgproc.contourArea(c)); if(support<area*.06||support>area*.96)continue
+     val curve=MatOfPoint2f(*c.toArray()); val approx=MatOfPoint2f(); val hull=MatOfInt(); var hullCurve:MatOfPoint2f?=null
+     try{
+      Imgproc.convexHull(c,hull); val cp=c.toArray(); val hc=MatOfPoint2f(*hull.toArray().map{cp[it]}.toTypedArray()); hullCurve=hc
+      for(eps in listOf(.015,.025,.035,.045,.055)){
+       Imgproc.approxPolyDP(hc,approx,eps*Imgproc.arcLength(hc,true),true); val p=approx.toArray()
+       if(p.size==4)consider(p,support,1.0-eps)
+       // Recover a clipped corner by intersecting the two adjacent long edges.
+       if(p.size==5){for(i in p.indices){
+        val a=p[(i+4)%5]; val b=p[i]; val c1=p[(i+1)%5]; val d=p[(i+2)%5]
+        val u=Point(b.x-a.x,b.y-a.y); val v=Point(d.x-c1.x,d.y-c1.y)
+        val den=u.x*v.y-u.y*v.x; if(abs(den)<1e-6)continue
+        val t=((c1.x-a.x)*v.y-(c1.y-a.y)*v.x)/den; val x=Point(a.x+t*u.x,a.y+t*u.y)
+        if(t<1.0||hypot(x.x-b.x,x.y-b.y)>hypot(u.x,u.y)*.65||hypot(x.x-c1.x,x.y-c1.y)>hypot(v.x,v.y)*.65)continue
+        consider(arrayOf(x,d,p[(i+3)%5],a),support,.90)
+       }}
+      }
+      val rect=Imgproc.minAreaRect(hc); val box=Array(4){Point()}; rect.points(box); consider(box,support,.72)
+     }finally{curve.release();approx.release();hull.release();hullCurve?.release()}
+    }
+    contours.forEach{it.release()}; contours.clear()
+   }
+   return answer
+  }finally{contours.forEach{it.release()};gray.release();small.release();edge.release();hierarchy.release();kernel.release();clahe.collectGarbage()}
  }
  private fun process(srcPath:String,dest:String,q:List<Double>,rotation:Int,filter:String){
   val src=Imgcodecs.imread(srcPath); check(!src.empty()); val out=Mat(); val rotated=Mat(); val gray=Mat(); val bg=Mat(); val enhanced=Mat(); val blur=Mat(); val mask=Mat(); val channels=ArrayList<Mat>(); val params=MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY,85)
