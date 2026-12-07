@@ -1,10 +1,15 @@
 name: Tao APK LTT Scan
 on: workflow_dispatch
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      LTT_STORE_PASSWORD: ${{ secrets.LTT_STORE_PASSWORD }}
+      LTT_KEY_ALIAS: ${{ secrets.LTT_KEY_ALIAS }}
+      LTT_KEY_PASSWORD: ${{ secrets.LTT_KEY_PASSWORD }}
+      LTT_KEYSTORE_BASE64: ${{ secrets.LTT_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -13,18 +18,24 @@ jobs:
           java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
-      - run: |
+          flutter-version: '3.35.7'
+      - name: Prepare Android and signing
+        run: |
+          test -n "$LTT_KEYSTORE_BASE64" && test -n "$LTT_STORE_PASSWORD" && test -n "$LTT_KEY_ALIAS" && test -n "$LTT_KEY_PASSWORD"
+          printf '%s' "$LTT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ltt.jks"
+          echo "LTT_KEYSTORE_PATH=$RUNNER_TEMP/ltt.jks" >> "$GITHUB_ENV"
           cp pubspec.yaml /tmp/ltt-pubspec.yaml
-          cp lib/main.dart /tmp/ltt-main.dart
+          cp -r lib /tmp/ltt-lib
           flutter create --platforms=android --org vn.ltt --project-name ltt_scan --no-pub .
           cp /tmp/ltt-pubspec.yaml pubspec.yaml
-          cp /tmp/ltt-main.dart lib/main.dart
+          cp -r /tmp/ltt-lib/. lib/
+          rm -f test/widget_test.dart
           python3 scripts/bootstrap.py
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib
-          flutter build apk --release --dart-define=CONTROL_URL=https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/control/access.json
+          sha256sum -c docs/BRAND.sha256
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+      - run: flutter build apk --release --dart-define=CONTROL_URL=https://raw.githubusercontent.com/${{ github.repository }}/main/control/access.json
       - uses: actions/upload-artifact@v4
         with:
-          name: LTT-Scan-v1.3-APK
+          name: LTT-Scan-v1.3.1-APK
           path: build/app/outputs/flutter-apk/app-release.apk
