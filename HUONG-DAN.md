@@ -1,6 +1,14 @@
-# LTT Scan 1.3.1 — source candidate, chưa nghiệm thu
-Không ghi đè control/access.json hoặc secret LTT_PASSWORD. Sao lưu repository và APK cũ. Tạo nhánh review trước khi đưa các tệp vào GitHub. Build workflow yêu cầu khóa ký cố định: LTT_KEYSTORE_BASE64 (base64 của JKS), LTT_STORE_PASSWORD, LTT_KEY_ALIAS, LTT_KEY_PASSWORD. Nếu APK cũ ký debug bằng khóa khác, không thể cập nhật đè; cần sao lưu PDF trước khi gỡ. Không gửi khóa/mật khẩu qua chat. Chạy Actions > Tao APK LTT Scan > Run workflow. Chỉ tạo GitHub Release tag v1.3.1 sau khi nghiệm thu trên điện thoại; release mới sẽ khóa phiên bản cũ có hỗ trợ cập nhật bắt buộc.
+# LTT Scan – baseline kiểm thử v1.3.2
+Đây là bản hợp nhất mã nguồn cũ và bản vá nhận diện, KHÔNG phải v1.4 hoàn chỉnh. Chưa build trong môi trường này. Không có DocShadow hoặc bộ PDF mở rộng.
 
-Android tối thiểu 10 (API 29) để lưu Documents qua MediaStore. Flutter 3.35.7, JDK21, OpenCV 4.10.0. Không có SDK trong môi trường tạo gói nên chưa chạy analyze/build/device test. Không coi đây là bản release.
+1. Sao lưu repository và PDF trên điện thoại. Tạo nhánh test-v132 từ main trên GitHub thanhtung8584/lttappscan.
+2. Giải nén, cập nhật lib/, native/, scripts/bootstrap.py, pubspec.yaml, .github/workflows/build.yml trên nhánh test. Giữ control/access.json, LTT_PASSWORD, assets/logo.png và workflow access hiện có. Không xóa dữ liệu repo.
+3. Actions → Tao APK LTT Scan → Run workflow → chọn nhánh test-v132. Nếu workflow không xuất hiện, kiểm tra workflow đã tồn tại trên nhánh mặc định.
+4. Tải artifact TEST APK, giải nén, cài trên máy thử. Bản ký debug không dùng phát hành chính thức; có thể không cập nhật đè bản cũ do khác khóa ký. Không gỡ bản cũ khi chưa sao lưu.
+5. Kiểm thử nhận diện giấy, cắt viền, chỉnh góc, màu mực, quét 50 trang, lưu/mở lại, mất mạng. Không phát hành nếu lỗi.
 
-Mở lại tài liệu được tạo bởi phiên bản này qua danh sách trong app; không nhập PDF ngoài hoặc PDF cũ chưa có metadata. Ảnh gốc giữ trong bộ nhớ riêng để chỉnh sửa. Kiểm tra lưu MediaStore, tọa độ overlay trên từng camera, EXIF, chất lượng màu, bộ nhớ 50 trang, quyền offline, cập nhật và ký APK. Cơ chế kiểm tra định kỳ chưa khóa ngay màn hình editor đang mở; cần kiểm thử và hoàn thiện trước release. Chưa có splash native riêng. Không cam kết giống CamScanner hoặc đạt tốc độ/dung lượng mục tiêu.
+## Gate v1.4
+- Xác minh repo mô hình DocShadow, trọng số, giấy phép phân phối; chuyển đổi và đối chiếu kết quả ONNX trên máy tính, rồi Android. Chỉ bật AI khi đạt chất lượng và hiệu năng; giữ ảnh gốc và bộ lọc cổ điển.
+- PDF: nhập qua trình chọn file Android, giữ trang PDF gốc khi ghép/tách/xoay; cảnh báo chữ ký số, hỗ trợ undo, nhân bản, chèn trang. Chưa triển khai.
+- Không OCR, không quảng cáo, không gửi hồ sơ ra ngoài. Kiểm tra lưu trữ và lưu lượng mạng thực tế.
+- Mục tiêu: p95 <=3 giây/trang AI trên máy tầm trung đã xác định, 95% cắt đúng trên tập kiểm thử, 50 trang không treo. Chưa đo.
