@@ -1,6 +1,4 @@
-# Status: partial implementation, NOT RELEASEABLE
-PASS: approved logo byte hash verified with Python.
-Written but not executed: Dart page-session tests. Module is not integrated into scanner UI or PDF writer.
-BLOCKED: Flutter/Dart/Android SDK unavailable in current runtime; no APK, no Android camera tests.
-NOT IMPLEMENTED in this package: live detection, image processing, UI, saved PDF editing, public Documents storage, offline authorization, mandatory updates, fixed signing, full integration.
-No changes to GitHub. This is an incremental review package, not a replacement application.
+# Trạng thái kiểm thử
+PASS: SHA256 logo gốc; Python scripts compile; kiểm tra cân bằng dấu ngoặc Dart ở mức văn bản (không thay thế compiler).
+NOT RUN: Flutter analyze, Gradle build, Android camera, OpenCV native, MediaStore, ký APK, hồi quy 50 trang, chất lượng ảnh, offline/update.
+BLOCKED: phát hành chính thức. Chưa có bộ kiểm thử tự động đầy đủ. Giao diện được viết lại theo đặc tả, chưa đối chiếu ảnh render Android.
