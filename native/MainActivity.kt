@@ -1,6 +1,20 @@
 package vn.ltt.ltt_scan
 
 import android.content.ContentValues
+import android.app.Activity
+import android.content.Intent
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
 import android.graphics.BitmapFactory
@@ -16,12 +30,32 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 class MainActivity: FlutterActivity() {
+ private var scanResult: MethodChannel.Result? = null
+ private var scanDir: File? = null
+ private var pickResult: MethodChannel.Result? = null
+ private var pickDir: File? = null
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+  super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode==1401){val r=scanResult?:return;scanResult=null;val dir=scanDir!!
+   if(resultCode!=Activity.RESULT_OK){r.success(emptyList<String>());return}
+   val pages=GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages
+   worker.execute { try { val paths=pages.orEmpty().map { page -> val f=File(dir,java.util.UUID.randomUUID().toString()+".jpg");contentResolver.openInputStream(page.imageUri)!!.use { input -> f.outputStream().use { input.copyTo(it) } };f.absolutePath };runOnUiThread{r.success(paths)} }catch(e:Exception){runOnUiThread{r.error("SCAN",e.message,null)}} }
+  }
+  if(requestCode==1402){val r=pickResult?:return;pickResult=null;val dir=pickDir!!
+   if(resultCode!=Activity.RESULT_OK||data==null){r.success(emptyList<String>());return}
+   val uris=if(data.clipData!=null)(0 until data.clipData!!.itemCount).map{data.clipData!!.getItemAt(it).uri}else listOfNotNull(data.data)
+   worker.execute{try{val paths=uris.map{u->val ext=if(contentResolver.getType(u)=="application/pdf")".pdf" else ".jpg";val f=File(dir,java.util.UUID.randomUUID().toString()+ext);contentResolver.openInputStream(u)!!.use{input->f.outputStream().use{input.copyTo(it)}};f.absolutePath};runOnUiThread{r.success(paths)}}catch(e:Exception){runOnUiThread{r.error("IMPORT",e.message,null)}}}
+  }
+ }
  private val worker=Executors.newSingleThreadExecutor()
  private val live=Executors.newSingleThreadExecutor()
  override fun configureFlutterEngine(engine: FlutterEngine) {
   super.configureFlutterEngine(engine)
+  PDFBoxResourceLoader.init(applicationContext)
   val ready=OpenCVLoader.initLocal()
   MethodChannel(engine.dartExecutor.binaryMessenger,"ltt/scan").setMethodCallHandler { call,result ->
+   if(call.method=="mlscan") { if(scanResult!=null){result.error("BUSY","Camera busy",null);return@setMethodCallHandler};scanResult=result;scanDir=File(call.argument<String>("dir")!!);val opts=GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true).setPageLimit(call.argument<Int>("limit")?:50).setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG).setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build();GmsDocumentScanning.getClient(opts).getStartScanIntent(this).addOnSuccessListener{sender->try{startIntentSenderForResult(sender,1401,null,0,0,0)}catch(e:Exception){scanResult=null;result.error("SCAN",e.message,null)}}.addOnFailureListener{e->scanResult=null;result.error("SCAN",e.message,null)};return@setMethodCallHandler }
+   if(call.method=="pick") { if(pickResult!=null){result.error("BUSY","Import busy",null);return@setMethodCallHandler};pickResult=result;pickDir=File(call.argument<String>("dir")!!);try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/pdf","image/*"));putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},1402)}catch(e:Exception){pickResult=null;result.error("IMPORT",e.message,null)};return@setMethodCallHandler }
    val executor=if(call.method=="live") live else worker
    executor.execute { try {
     val a=call.arguments as Map<*,*>
@@ -31,6 +65,9 @@ class MainActivity: FlutterActivity() {
      "live" -> { check(ready); val w=num("w"); val h=num("h"); val stride=num("stride"); val bytes=a["bytes"] as ByteArray; val packed=ByteArray(w*h); for(y in 0 until h) System.arraycopy(bytes,y*stride,packed,y*w,w); val gray=Mat(h,w,CvType.CV_8UC1); try{gray.put(0,0,packed); detect(gray)}finally{gray.release()} }
      "detect" -> {check(ready); val src=Imgcodecs.imread(str("src")); try{detect(src)}finally{src.release()} }
      "process" -> {check(ready); process(str("src"),str("dest"),(a["q"] as List<*>).map{(it as Number).toDouble()},num("rotation"),str("filter")); str("dest")}
+     "pdfPages" -> PDDocument.load(File(str("src"))).use{d->check(!d.isEncrypted && d.signatureDictionaries.isEmpty()){ "PDF được bảo vệ hoặc đã ký số" };d.numberOfPages}
+     "thumb" -> { ParcelFileDescriptor.open(File(str("src")),ParcelFileDescriptor.MODE_READ_ONLY).use{fd->PdfRenderer(fd).use{renderer->renderer.openPage(num("index")).use{page->val w=480;val h=(w.toDouble()*page.height/page.width).toInt().coerceAtLeast(1);val b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);try{b.eraseColor(android.graphics.Color.WHITE);page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);File(str("dest")).outputStream().use{b.compress(Bitmap.CompressFormat.JPEG,85,it)}}finally{b.recycle()}}}};str("dest") }
+     "export" -> { exportPdf(a["pages"] as List<*>,str("dest"),num("dpi"));str("dest") }
      "publish" -> publish(str("src"),str("name"),a["uri"] as? String)
      "delete" -> { val uri=android.net.Uri.parse(str("uri")); if(uri.scheme=="file") File(uri.path!!).delete() else contentResolver.delete(uri,null,null); true }
      else -> throw IllegalArgumentException("Unknown method")
@@ -109,8 +146,11 @@ class MainActivity: FlutterActivity() {
    check(Imgcodecs.imwrite(dest,rotated,params))
   }finally{listOf(src,out,rotated,gray,bg,enhanced,blur,mask,params).forEach{it.release()};channels.forEach{it.release()}}
  }
+ private fun exportPdf(items:List<*>,dest:String,dpi:Int){
+  val tmp=File(dest+".tmp");try{PDDocument().use{out->val sources=mutableMapOf<String,PDDocument>();try{for(item in items){val p=item as Map<*,*>;val src=p["src"] as String;val index=(p["pdfIndex"] as? Number)?.toInt();val rotation=(p["rotation"] as Number).toInt();if(index!=null){val d=sources.getOrPut(src){PDDocument.load(File(src))};check(!d.isEncrypted&&d.signatureDictionaries.isEmpty());val original=d.getPage(index);val page=out.importPage(original);page.rotation=((original.rotation+rotation*90)%360+360)%360;page.resources=original.resources}else{val f=File(p["dest"] as String);val path=if(f.isFile)f.absolutePath else src;val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(path,bounds);check(bounds.outWidth>0&&bounds.outHeight>0);val limit=(11.69*dpi).roundToInt();var sample=1;while(max(bounds.outWidth,bounds.outHeight)/sample>limit*2)sample*=2;val b=BitmapFactory.decodeFile(path,BitmapFactory.Options().apply{inSampleSize=sample})?:error("Ảnh lỗi");try{val scale=min(1.0,limit.toDouble()/max(b.width,b.height));val scaled=Bitmap.createScaledBitmap(b,(b.width*scale).roundToInt().coerceAtLeast(1),(b.height*scale).roundToInt().coerceAtLeast(1),true);try{val image=JPEGFactory.createFromImage(out,scaled,when(dpi){150->.72f;300->.88f;else->.80f});val box=if(scaled.width>scaled.height)PDRectangle(PDRectangle.A4.height,PDRectangle.A4.width)else PDRectangle.A4;val page=PDPage(box);out.addPage(page);val ratio=min((box.width-10)/scaled.width,(box.height-10)/scaled.height);val w=scaled.width*ratio;val h=scaled.height*ratio;PDPageContentStream(out,page).use{it.drawImage(image,(box.width-w)/2,(box.height-h)/2,w,h)}}finally{if(scaled!==b)scaled.recycle()}}finally{b.recycle()}}};out.save(tmp)}finally{sources.values.forEach{it.close()}}};check(tmp.renameTo(File(dest))){"Không thể ghi PDF"}}finally{tmp.delete()}
+ }
  private fun publish(src:String,name:String,existing:String?):String {
-  if(Build.VERSION.SDK_INT>=29){val uri=existing?.let{android.net.Uri.parse(it)}?:contentResolver.insert(MediaStore.Files.getContentUri("external"),ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf");put(MediaStore.MediaColumns.RELATIVE_PATH,"Documents/LTT Scan")})!!; contentResolver.openOutputStream(uri,"wt")!!.use{out->File(src).inputStream().use{it.copyTo(out)}};return uri.toString()}
+  if(Build.VERSION.SDK_INT>=29){val uri=contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf");put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/LTT Scan");put(MediaStore.MediaColumns.IS_PENDING,1)})!!;try{contentResolver.openOutputStream(uri,"w")!!.use{out->File(src).inputStream().use{it.copyTo(out)}};contentResolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null);return uri.toString()}catch(e:Exception){contentResolver.delete(uri,null,null);throw e}}
   val dir=File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),"LTT Scan");dir.mkdirs();val f=File(dir,name);File(src).copyTo(f,true);return android.net.Uri.fromFile(f).toString()
  }
 }
