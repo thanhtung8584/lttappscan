@@ -1,0 +1,3 @@
+RC2 – test candidate, not device tested.
+ML Kit BASE_WITH_FILTER trial: same SDK, disables FULL-only advanced cleaning; recognition equivalence and latency require device A/B test. SDK owns capture UI; continuous manual capture cannot be forced. Select original/no filter to preserve ink. Local color filter uses mild luminance-only CLAHE. PDF tools opens Android picker immediately; add page in PDF mode opens picker. R8 hotfix retained. Existing PDF compression limitations unchanged. No Flutter/Android build performed here.
+Upload extracted files to test-v140, preserve control/access.json. Run build workflow. Compare RC1 and RC2 on same pages and measure shutter-to-preview. If detection regresses, restore SCANNER_MODE_FULL in native/MainActivity.kt.

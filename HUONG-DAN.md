@@ -1,6 +1,18 @@
-# LTT Scan 1.3.1 — source candidate, chưa nghiệm thu
-Không ghi đè control/access.json hoặc secret LTT_PASSWORD. Sao lưu repository và APK cũ. Tạo nhánh review trước khi đưa các tệp vào GitHub. Build workflow yêu cầu khóa ký cố định: LTT_KEYSTORE_BASE64 (base64 của JKS), LTT_STORE_PASSWORD, LTT_KEY_ALIAS, LTT_KEY_PASSWORD. Nếu APK cũ ký debug bằng khóa khác, không thể cập nhật đè; cần sao lưu PDF trước khi gỡ. Không gửi khóa/mật khẩu qua chat. Chạy Actions > Tao APK LTT Scan > Run workflow. Chỉ tạo GitHub Release tag v1.3.1 sau khi nghiệm thu trên điện thoại; release mới sẽ khóa phiên bản cũ có hỗ trợ cập nhật bắt buộc.
+# LTT Scan 1.4.0 RC1 – mã nguồn ứng viên kiểm thử
+Không phải bản phát hành đã nghiệm thu. Không có Flutter/Android SDK tại môi trường tạo gói.
 
-Android tối thiểu 10 (API 29) để lưu Documents qua MediaStore. Flutter 3.35.7, JDK21, OpenCV 4.10.0. Không có SDK trong môi trường tạo gói nên chưa chạy analyze/build/device test. Không coi đây là bản release.
+## Cập nhật GitHub
+1. Giữ main và tesst-v132 nguyên trạng. Tạo nhánh test-v140 từ tesst-v132.
+2. Giải nén ZIP, cập nhật đúng cấu trúc, kể cả .github/workflows/build.yml. Không xóa control/access.json hoặc thay LTT_PASSWORD. Không tải ZIP nguyên khối lên thay cho file nguồn.
+3. Actions > Tao APK LTT Scan > Run workflow > test-v140. Tải artifact LTT-Scan-v1.4.0-RC1-TEST-APK khi thành công.
+4. Sao lưu PDF và dữ liệu trước khi cài. APK dùng chữ ký thử nghiệm; không gỡ app cũ nếu chưa sao lưu. Không tạo GitHub Release bắt buộc cập nhật.
+5. Lần đầu mở trình quét ML Kit cần Google Play Services và mạng để tải tài nguyên. Sau đó thử chế độ máy bay trong phiên đăng nhập hợp lệ.
 
-Mở lại tài liệu được tạo bởi phiên bản này qua danh sách trong app; không nhập PDF ngoài hoặc PDF cũ chưa có metadata. Ảnh gốc giữ trong bộ nhớ riêng để chỉnh sửa. Kiểm tra lưu MediaStore, tọa độ overlay trên từng camera, EXIF, chất lượng màu, bộ nhớ 50 trang, quyền offline, cập nhật và ký APK. Cơ chế kiểm tra định kỳ chưa khóa ngay màn hình editor đang mở; cần kiểm thử và hoàn thiện trước release. Chưa có splash native riêng. Không cam kết giống CamScanner hoặc đạt tốc độ/dung lượng mục tiêu.
+## Thay đổi
+ML Kit FULL thay camera tự xây dựng; giữ logo và màn hình đăng nhập/trang chủ. SDK có UI riêng. JPEG đầu ra được lưu cục bộ sau khi SDK trả kết quả. Không chặn xuất do cờ uncertain. Bản nháp JSON ghi qua file tạm; xuất PDF qua file tạm; lưu bản mới vào Download/LTT Scan qua MediaStore pending. Không tự chia sẻ sau khi lưu. PDFBox nhập trang PDF, không raster hóa khi ghép/xoay. 150/200/300 DPI là giới hạn cạnh dài tương ứng A4, không phóng lớn. Có nhập ảnh/PDF, nhân bản, tách bản sao từ trang chọn, xóa, xoay, sắp xếp, hoàn tác cơ bản. PDF ký số/mã hóa bị từ chối.
+
+## Giới hạn / chưa nghiệm thu
+Chưa tích hợp DocShadow riêng, chưa có dewarping chuyên biệt, chưa nén ảnh nhúng trong PDF nhập sẵn, chưa chọn nhiều trang đồng thời, chưa kiểm chứng undo ảnh đã sửa, chưa kiểm chứng bảo toàn form/annotation PDF. SDK không trả ảnh camera thô hoặc bản nháp trong khi đang quét. Chưa có kiểm thử APK, hiệu năng, mất điện, 50 trang, tương thích thiết bị. Chữ ký test không dùng phát hành chính thức. Cơ chế khóa phiên cũ được giữ, chưa sửa việc editor đang mở khi quyền bị thu hồi.
+
+## Nghiệm thu
+Kiểm tra nhận diện với giấy nhăn, hóa đơn nhiệt, dấu mộc, nền bàn; thử lưu ảnh không cắt; thử thoát app sau khi SDK trả kết quả; thử nhập PDF văn bản, ghép/xoay/tách/nhân bản, mở lại PDF và so sánh nội dung; thử 10 và 50 trang ở 200 DPI; ghi thời gian, dung lượng, RAM, lỗi. Kiểm tra PDF có chữ ký bị từ chối. Không công bố PASS trước khi đo.
